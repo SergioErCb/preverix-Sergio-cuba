@@ -67,6 +67,7 @@ erDiagram
     int id PK
     string razon_social
     string nombre_comercial
+    string pais
     string dominio_oficial
   }
   ALIAS_ORGANIZACION {
@@ -193,24 +194,33 @@ erDiagram
     string estado
   }
 ```
+### Clasificación de tablas del ER
+**Entidades principales (9):** ORGANIZACION, ALIAS_ORGANIZACION, SEDE, CARGO, PERSONA, VINCULO, AUTORIDAD_COMPRA, FUENTE y AFIRMACION. Son las entidades de negocio exigidas para el Día 3.
+
+**Tablas auxiliares (6), todas presentes en el ER del Día 2:** AFIRMACION_FUENTE (asociación muchos a muchos), EXPEDIENTE, CELDA_MATRIZ, CELDA_FUENTE, CELDA_AFIRMACION y ACCION. Se conservan para respaldar el expediente, la matriz, la trazabilidad y el seguimiento previstos; no sustituyen ni amplían las nueve entidades principales.
+
 ### Restricciones y reglas de persistencia
 | Elemento | Restricción verificable |
 |---|---|
-| organizacion / alias_organizacion | Alias ES y EN en registros independientes. Identidad, dominio y sedes se documentan con afirmaciones de fuentes oficiales; no se inventan valores faltantes. |
-| cargo | Título original obligatorio e inalterado; idioma separado (es/en u otro documentado) y traducción nullable. No requiere titular. (INV-2, INV-3) |
-| persona | Sin columna cargo, correo ni teléfono personal; identificador único; simulada requiere prefijo DEMO- y nombre ficticio revisado. Persona real requiere FK a fuente oficial del cliente. (INV-3, INV-8) |
+| organizacion / alias_organizacion | `organizacion.pais` es obligatorio; alias ES y EN en registros independientes. Identidad, país, dominio y sedes se documentan con afirmaciones de fuentes oficiales; no se inventan valores faltantes. |
+| cargo | Título original obligatorio e inalterable mediante trigger; idioma separado (es/en u otro documentado) y traducción nullable. No requiere titular. (INV-2, INV-3) |
+| persona | Sin columna cargo, correo ni teléfono personal; identificador único; CHECK exige prefijo `DEMO-` cuando `simulada = 1`. Persona real requiere FK a fuente oficial. La revisión de que el nombre sea ficticio sigue siendo humana. (INV-3, INV-8) |
 | vinculo | Persona y organización obligatorias; cargo, fechas de inicio/fin opcionales. Cargo, sede y vínculo deben pertenecer a la misma organización. |
 | autoridad_compra | Registro independiente que referencia afirmación respaldada; no se infiere de la jerarquía. |
-| fuente | URL o documento y fecha_consulta NOT NULL; fecha_dato nullable; autor y sección registrados si disponibles. Identificar origen común para evitar corroboración falsa. |
-| afirmacion | fuente_id NOT NULL con FK válida y borrado RESTRICT (INV-1). sujeto_tipo y sujeto_id validados contra entidad existente por servicio PHP. Evidencia y vigencia NOT NULL con catálogos cerrados. Texto literal obligatorio. |
-| historial | UNIQUE(clave_logica, version), versión positiva. La corrección bloquea la versión actual, la marca histórico y crea otra con version+1 en la misma transacción. El valor anterior no cambia (INV-6). |
+| fuente | ORGANIZACION obligatoria por FK según la cardinalidad del ER. URL o documento y fecha_consulta NOT NULL; fecha_dato nullable; autor y sección registrados si disponibles. Identificar origen común para evitar corroboración falsa. |
+| afirmacion | fuente_id NOT NULL con FK válida y borrado RESTRICT (INV-1). sujeto_tipo y sujeto_id validados contra entidad existente por servicio PHP. ENUM y CHECK de evidencia y vigencia conservan exactamente los catálogos del caso, incluso si una conexión no está en modo estricto. Texto literal obligatorio. |
+| historial | UNIQUE(clave_logica, version) y UNIQUE(version_previa_id); CHECK de versión positiva y consistencia del enlace previo. Triggers impiden editar o borrar contenido y solo permiten la transición a histórico. La inserción de la siguiente versión exige que la previa esté histórica; ambas escrituras se hacen en una transacción (INV-6). |
 | afirmacion_fuente | Corroboración exige al menos dos orígenes realmente distintos, incluida la fuente principal. No basta contar URL diferentes. |
 | expediente | Una sola ficha global en el PMV; profundidad estándar, modo desde cero, formato PDF. R01 logrado solo cuando fecha, constancia oficial y validación explícita existen. |
 | celda_matriz | UNIQUE(expediente_id,familia,nivel); aplicabilidad y prioridad obligatorias; estado de investigación y motivo de cierre. |
-| celda_fuente | Máximo tres fuentes oficiales distintas por celda; registrar decisión y motivo de descarte. |
+| celda_fuente | Trigger serializado por celda limita a tres las fuentes oficiales; PK compuesta impide duplicar la misma fuente en una celda. Registrar decisión y motivo de descarte. |
 | accion | estado obligatorio: pendiente, en gestión, completado, bloqueado o no requerido. Responsable, fecha y canal obligatorios al registrar acción aceptada; pertinencia y confianza separadas. Fuente requerida para recomendaciones, no para una tarea manual de búsqueda sin afirmación factual. |
 
 FK adicionales: persona.fuente_oficial_id → fuente.id; autoridad_compra.afirmacion_id → afirmacion.id. El diagrama presenta estas columnas; se implementarán también sus claves foráneas. Las validaciones entre varias tablas se ejecutarán en PHP dentro de transacciones. Los registros rechazados guardarán motivo en log de auditoría sin persistir la afirmación inválida ni datos personales prohibidos.
+
+**Enmiendas implementadas en el Día 3:** el ER ya enumeraba 15 tablas; se explicita que son nueve entidades principales y seis auxiliares del propio diagrama. `FUENTE.organizacion_id` se hace obligatorio para coincidir con `ORGANIZACION ||--o{ FUENTE`. La transición histórica queda protegida por trigger y obliga a establecer `vigencia = 'histórico'`; `clave_logica`, versión y referencia previa se validan en MySQL. La única versión previa se cambia dentro de una transacción para evitar una cadena parcial. La instalación validada fue MariaDB 10.4.32 (XAMPP), que aplica CHECK; no se agregan valores a los catálogos de evidencia o vigencia. La correspondencia de `sujeto_tipo/sujeto_id` con una fila concreta permanece validación PHP, como estaba definido en el diseño.
+
+**Enmienda P1 de la ficha (Día 3, segunda etapa):** el diseño anterior guardaba el cliente del expediente mediante `EXPEDIENTE.organizacion_id`, pero no incluía país en `ORGANIZACION` ni en `EXPEDIENTE`. P1 exige presentar y persistir ambos datos. Se añade `ORGANIZACION.pais VARCHAR(100) NOT NULL`, porque el país describe a la entidad cliente referenciada y no es una propiedad distinta del expediente. Se conserva `EXPEDIENTE.organizacion_id` como fuente del nombre del cliente y no se duplica ese nombre en la ficha. Para el registro original, el producto especifica Perú; no se crea un país por defecto para organizaciones futuras.
 
 **Catálogo de evidencia:** Confirmado por el cliente; Declarado por el profesional; Corroborado por fuentes independientes; Reportado por tercero; Sugerido por PREVERIX; Pendiente o en conflicto; Validado por el usuario. Se aplican las restricciones de fuentes del reto incluso cuando un estado admite otros orígenes en el modelo general.
 
