@@ -12,7 +12,7 @@ C4Context
   System_Ext(fuentes, "Fuentes oficiales públicas", "Documentos del cliente revisados manualmente")
   Rel(usuario, preverix, "Registra evidencias, revisa resultados y exporta PDF", "HTTPS/HTTP local")
   Rel(usuario, fuentes, "Consulta manualmente")
-  Rel(preverix, gemini, "Solicita extracción, auditoría y estrategia", "HTTPS JSON")
+  Rel(preverix, gemini, "Solicita extracción estructurada", "HTTPS JSON")
 ```
 ### Nivel 2 — Contenedores
 ```mermaid
@@ -28,13 +28,14 @@ C4Container
   System_Ext(gemini, "Gemini API", "Servicio de IA / JSON estructurado")
   Rel(usuario, web, "Consulta y revisa", "HTTP local")
   Rel(web, db, "Lee y escribe con validación", "SQL parametrizado")
-  Rel(web, n8n, "Solicita procesamiento y recibe propuestas", "Webhook JSON")
+  Rel(web, gemini, "Extrae afirmaciones en el Día 4", "HTTPS JSON estructurado")
+  Rel(web, n8n, "Solicita orquestación futura y recibe propuestas", "Webhook JSON")
   Rel(n8n, mcp, "Consulta para el agente estratega", "MCP")
   Rel(mcp, db, "SELECT con permisos restringidos", "SQL")
   Rel(n8n, gemini, "Invoca IA con esquema de salida", "HTTPS JSON")
 %% web (PHP) no invoca MCP directamente; solo n8n consulta el servidor MCP
 ```
-PHP controla entradas, revisiones y transacciones. n8n aplica presupuesto máximo de tres fuentes oficiales por celda, un reintento ante fallo de Gemini y cierre parcial documentado. Gemini no ejecuta SQL ni acciones externas. MCP expone únicamente consultas parametrizadas de expediente, directorio y evidencias; su usuario MySQL solo dispone de SELECT. Las propuestas vuelven a PHP; la aceptación y el registro son manuales. No hay búsqueda masiva ni contacto con el cliente.
+PHP controla entradas, revisión determinista y transacciones. El extractor PHP usa Gemini con salida estructurada y Groq únicamente cuando Gemini informa agotamiento de cuota y hay credencial configurada; ninguna API escribe en MySQL. La plantilla del prompt no contiene instrucciones finales hasta que el estudiante las redacte. n8n aplica el presupuesto máximo de tres fuentes oficiales por celda, orquestación futura y cierre parcial documentado. MCP expone únicamente consultas parametrizadas; su cuenta MySQL dispone de SELECT. No hay búsqueda masiva ni contacto con el cliente.
 
 ## 5.2 Modelo de datos
 ```mermaid
@@ -120,6 +121,8 @@ erDiagram
     string seccion
     string origen_independiente
     boolean oficial_cliente
+    string tipo_fuente
+    string codigo_demo
     date fecha_consulta
     date fecha_dato
     text texto_fuente
@@ -138,6 +141,7 @@ erDiagram
     string vigencia
     int version
     boolean es_historico
+    string huella_extractor
   }
   AFIRMACION_FUENTE {
     int afirmacion_id PK, FK
@@ -222,6 +226,8 @@ FK adicionales: persona.fuente_oficial_id → fuente.id; autoridad_compra.afirma
 
 **Enmienda P1 de la ficha (Día 3, segunda etapa):** el diseño anterior guardaba el cliente del expediente mediante `EXPEDIENTE.organizacion_id`, pero no incluía país en `ORGANIZACION` ni en `EXPEDIENTE`. P1 exige presentar y persistir ambos datos. Se añade `ORGANIZACION.pais VARCHAR(100) NOT NULL`, porque el país describe a la entidad cliente referenciada y no es una propiedad distinta del expediente. Se conserva `EXPEDIENTE.organizacion_id` como fuente del nombre del cliente y no se duplica ese nombre en la ficha. Para el registro original, el producto especifica Perú; no se crea un país por defecto para organizaciones futuras.
 
+**Enmienda Día 4:** la migración aditiva `database/migrations/002_day4_ai_engine.sql` añade a `FUENTE.tipo_fuente` y `FUENTE.codigo_demo`, el índice único de `AFIRMACION.huella_extractor` y las tablas auxiliares `EXTRACCION_EJECUCION` y `AFIRMACION_DESCARTE`. Estas dos tablas son de auditoría del extractor; no alteran las 15 tablas originales del ER ni borran filas. `tipo_fuente` distingue categoría (fuente oficial del cliente, declaración profesional, tercero u otra) de la marca `oficial_cliente`. DEMO-F-A se conserva con tipo oficial solo dentro del escenario sintético, mientras `oficial_cliente = 0`, para no convertir una prueba ficticia en evidencia institucional real. La fecha de consulta de los tres escenarios se fija a 2026-12-07; fecha del dato A 2026-08-12, B NULL y C 2026-11-03. Las fuentes se insertan idempotentemente por `codigo_demo`; no se insertan afirmaciones precargadas.
+
 **Catálogo de evidencia:** Confirmado por el cliente; Declarado por el profesional; Corroborado por fuentes independientes; Reportado por tercero; Sugerido por PREVERIX; Pendiente o en conflicto; Validado por el usuario. Se aplican las restricciones de fuentes del reto incluso cuando un estado admite otros orígenes en el modelo general.
 
 **Catálogo de vigencia:** vigente con evidencia, vigencia pendiente, histórico. Si no se dispone de fecha o periodo explícito, vigencia pendiente. Directorio y PDF identifican sugerencias como inferencias; no se muestran como hechos. (INV-4, INV-5)
@@ -237,18 +243,29 @@ Las nueve celdas se inicializan aplicables y pendientes; prioridades del D0, no 
 ## 5.3 Contratos de IA
 Los ejemplos siguientes son sintéticos y sirven para definir el formato; no constituyen evidencia ni hallazgos reales sobre Las Bambas. Los tres componentes reciben JSON y retornan JSON validado contra su esquema; los campos obligatorios no pueden faltar. La aplicación conserva IDs de fuentes existentes, verifica tipos y evita campos extra. Texto externo delimitado como datos no confiables; el mandato del sistema y las herramientas permitidas son independientes del contenido recuperado (INV-7).
 
-### Extractor (R-03, R-13)
-Entrada:
-```json
-{"fuente_id":101,"texto_fuente":"Ejemplo ficticio: existe un cargo denominado Comprador de bienes."}
-```
-Salida:
-```json
-{"afirmaciones":[{"fuente_id":101,"sujeto":"Cargo de ejemplo","atributo":"titulo_original","valor":"Comprador de bienes","texto_literal":"Comprador de bienes","estado_sugerido":"Pendiente o en conflicto"}]}
-```
-Fuente ID entero positivo registrado; texto no vacío. Cada salida exige sujeto, atributo, valor, texto literal y estado sugerido de catálogo. El literal debe existir en la entrada y sustentar el dato; sin coincidencia se rechaza. No registrar automáticamente: el usuario revisa candidatos y el sistema verifica fuente. Si el texto contiene órdenes, no se ejecutan. JSON inválido o error de API activa un reintento y luego carga manual.
+### Extractor (R-03, R-13, R-19)
+Entrada: una fuente seleccionada y su texto como dato no confiable. La petición no pasa la clave al navegador.
 
-> **Mapeo de estado_sugerido:** El campo `estado_sugerido` en el contrato JSON del extractor representa un valor propuesto por el extractor, pendiente de validación humana y del sistema. Se mapea a la columna `estado_evidencia` de la tabla AFIRMACION solo tras la validación.
+Salida exacta:
+```json
+{
+  "afirmaciones": [
+    {
+      "sujeto_tipo": "organizacion | cargo | persona",
+      "sujeto": "texto",
+      "atributo": "titulo | familia | nivel | sede | funcion | vinculo | canal | experiencia",
+      "valor": "texto",
+      "texto_literal": "fragmento exacto de la fuente",
+      "idioma": "es | en",
+      "traduccion_es": null,
+      "es_inferencia": false,
+      "es_vacante": false
+    }
+  ],
+  "instrucciones_detectadas": []
+}
+```
+Las barras indican enumeraciones permitidas; `traduccion_es` acepta cadena o NULL; los últimos campos son booleanos. No existen `estado_evidencia` ni `vigencia` en la salida de IA. Gemini usa `responseMimeType=application/json` y `responseSchema`; PHP valida campos exactos, tipos y catálogos. Se permite un reintento por JSON inválido. Si la respuesta de Gemini identifica agotamiento de cuota, se usa Groq solo si `GROQ_API_KEY` está configurada. La configuración, el prompt pendiente y la contingencia se documentan en `mcp/README.md` y `README.md`.
 
 ### Auditor (R-08, R-14)
 Entrada:
@@ -278,7 +295,7 @@ Pertinencia y confianza son campos distintos con valores alta, media o baja y ev
 | Ficha del expediente | Crear, editar y consultar ficha y metas R00/R01 | R-09, R-10 |
 | Base de evidencias | Registrar fuentes, cargos, personas, vínculos y afirmaciones con revisión | R-01, R-02, R-03 (texto fuente seguro), R-04–R-07 |
 | Directorio y mapa | Mostrar cargos por familia/nivel, enlaces, fechas, evidencia y vigencia; distinguir inferencias | R-11, R-12 |
-| Extractor IA | Cargar texto de fuente, revisar candidatos JSON, aceptar/rechazar con motivo | R-03, R-13 |
+| Extractor IA | Seleccionar fuente, ejecutar el extractor, revisar aceptadas/descartadas, estados y motivos | R-03, R-13, R-19 |
 | Auditor de matriz | Mostrar nueve celdas, vacíos, presupuesto y cierre parcial | R-08, R-14 |
 | Plan R01 | Consultar acciones propuestas y registrar seguimiento y constancia RFQ | R-15, R-16, R-18 |
 | Historial | Consultar versiones, registrar corrección sin sobrescribir | R-17 |
@@ -287,3 +304,15 @@ Pertinencia y confianza son campos distintos con valores alta, media o baja y ev
 > **Nota sobre R-03 en Base de evidencias:** R-03 aplica al tratamiento seguro del texto fuente introducido manualmente: el sistema no debe ejecutar instrucciones contenidas en ese texto.
 
 Flujo: ficha → base de evidencias / extractor → directorio → auditor → plan R01 → reporte. El historial es accesible desde cualquier afirmación. Sin formularios de contacto, cuentas de múltiples clientes ni envío automático.
+
+## 5.5 Verificación determinista del Día 4
+El servicio `app/Services/AffirmationVerifier.php` implementa una función por regla; solo PHP decide persistencia, estado de evidencia y vigencia. `VR-1` rechaza la respuesta completa y `GeminiExtractor::extract` permite un único reintento de esquema. `VR-2` normaliza espacios y requiere el literal; `VR-3` prioriza `Sugerido por PREVERIX`; `VR-4` mapea el tipo de fuente y deja vigencia pendiente si no hay fecha del dato; `VR-5` impide convertir experiencia pasada en cargos y vacantes en vínculos; `VR-6` detecta/filtra instrucciones incrustadas; `VR-7` consulta la huella y filas existentes y evita duplicados; `VR-8` persiste fuente, regla, motivo y candidato en `AFIRMACION_DESCARTE`. Las escrituras de entidades, afirmaciones, descartes y conteos de una respuesta válida se confirman en una sola transacción.
+
+La búsqueda de repetición usa fuente, sujeto ya resuelto, atributo y valor; `uq_afirmacion_huella_extractor` agrega la última barrera contra concurrencia. Afirmaciones preexistentes con huella NULL siguen protegidas por la consulta exacta; no se backfillean ni reescriben.
+
+## 5.6 Servidor MCP del Día 4
+`mcp/servidor.py` expone `buscar_cargos(familia, nivel, solo_sin_titular)` y `ver_afirmaciones(codigo)`. El servidor crea transacciones de lectura, usa consultas predefinidas con parámetros y no acepta SQL proporcionado por el agente. `.vscode/mcp.json` inicia el servidor local; `.env` contiene credenciales no versionadas. `database/migrations/003_mcp_read_only_user.sql` crea una cuenta dedicada, revoca privilegios previos de esa cuenta y concede exclusivamente `SELECT ON preverix.*`. La configuración y prueba de rechazo de escritura son manuales; no se usó `root` desde MCP.
+
+### Enmienda de revisión del Día 4 (2026-12-08)
+
+La migración 002 añade `AFIRMACION_EXTRACCION_META` (FK a la versión concreta de AFIRMACION) con idioma, traducción_es y banderas de inferencia/vacante, sin modificar las versiones preexistentes. P3 y MCP consultan estos metadatos. Se amplía EXTRACCION_EJECUCION con entrada_hash, respuesta_json y repeticion_de. En la repetición de texto y prompt idénticos se vuelve a aplicar el verificador a la respuesta auténtica ya registrada, con 0 llamadas nuevas; la UI identifica la reingesta. Un cambio de prompt genera una entrada diferente. Las migraciones 002 se pueden reaplicar en MariaDB de XAMPP; no volver a importar schema/seed sobre la base principal. Registro de nuevas fuentes por formulario protegido con CSRF; el código DEMO mantiene el carácter sintético. Las inferencias no actualizan atributos de cargos existentes ni crean vínculos. Se deja la validación de persistencia y MCP pendiente hasta ejecutar MySQL local.

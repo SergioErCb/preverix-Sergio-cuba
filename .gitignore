@@ -1,3 +1,4 @@
+# Local API keys and database credentials; keep only the empty template tracked.
 .env
 .env.*
 !.env.example

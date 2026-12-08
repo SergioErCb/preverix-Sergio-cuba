@@ -70,6 +70,23 @@ $hasOfficialIdentity = $officialClient !== null
             </section>
         <?php endif; ?>
 
+        <?php if ($organizationAssertions !== []): ?>
+            <section class="organization-assertions" aria-label="Afirmaciones de la organización">
+                <div class="organization-assertions-heading">
+                    <div><span class="context-eyebrow">EVIDENCIA DE ORGANIZACIÓN</span><h2>Afirmaciones institucionales</h2></div>
+                    <span><?= Html::escape(count($organizationAssertions)) ?> registradas</span>
+                </div>
+                <?php foreach ($organizationAssertions as $claim): ?>
+                    <article class="organization-assertion">
+                        <div><span class="relation-caption"><?= Html::escape($claim['atributo']) ?></span><strong><?= Html::escape($claim['valor']) ?></strong></div>
+                        <div class="badge-stack"><span class="evidence-badge <?= Html::escape($evidenceTone($claim['estado_evidencia'])) ?>"><?= Html::escape($claim['estado_evidencia']) ?></span><span class="validity-badge <?= Html::escape($validityTone($claim['vigencia'])) ?>"><?= Html::escape($claim['vigencia']) ?></span></div>
+                        <span class="directory-source"><?= Html::escape($claim['codigo_demo'] ?? $claim['url_o_documento']) ?> · <?= Html::escape($claim['fecha_dato'] ?? 'Fecha del dato no disponible') ?></span>
+                        <small><?= Html::escape($claim['texto_literal']) ?></small>
+                    </article>
+                <?php endforeach; ?>
+            </section>
+        <?php endif; ?>
+
         <section class="directory-metrics" aria-label="Indicadores del directorio">
             <article class="metric-panel">
                 <span class="metric-label">Cargos</span>
@@ -156,6 +173,7 @@ $hasOfficialIdentity = $officialClient !== null
                             <th scope="col">Relación</th>
                             <th scope="col">Estado de evidencia</th>
                             <th scope="col">Vigencia</th>
+                            <th scope="col">Fuente</th>
                             <th scope="col"><span class="visually-hidden">Acción</span></th>
                         </tr>
                     </thead>
@@ -207,11 +225,12 @@ $hasOfficialIdentity = $officialClient !== null
                                     <div class="badge-stack"><?php foreach ($record['validity_states'] as $state): ?><span class="validity-badge <?= Html::escape($validityTone($state)) ?>"><?= Html::escape($state) ?></span><?php endforeach; ?></div>
                                 <?php endif; ?>
                             </td>
+                            <td><div class="directory-source-list"><?php foreach ($record['evidence_sources'] as $source): ?><span><?= Html::escape($source) ?></span><?php endforeach; ?><?php if ($record['evidence_sources'] === []): ?><span class="muted-value">Sin fuente</span><?php endif; ?></div></td>
                             <td><a class="evidence-button" href="<?= Html::escape($basePath) ?>/?page=p3&amp;record_type=<?= Html::escape($record['record_type']) ?>&amp;record_id=<?= Html::escape($record['id']) ?>">Ver evidencia</a></td>
                         </tr>
                     <?php endforeach; ?>
                     <?php if ($records === []): ?>
-                        <tr><td class="empty-results" colspan="7"><strong>No hay coincidencias</strong><span>Prueba otra búsqueda o limpia los filtros.</span></td></tr>
+                        <tr><td class="empty-results" colspan="8"><strong>No hay coincidencias</strong><span>Prueba otra búsqueda o limpia los filtros.</span></td></tr>
                     <?php endif; ?>
                     </tbody>
                 </table>

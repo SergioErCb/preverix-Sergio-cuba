@@ -39,18 +39,24 @@ try {
     }
     $createdByThisRun = $true
 
-    & $client --protocol=TCP -h 127.0.0.1 -u root -D $databaseName -e "SOURCE C:/Users/sergi/Downloads/preverix sergio cuba/database/schema.sql"
+    & $client --protocol=TCP -h 127.0.0.1 -u root -D $databaseName -e "SOURCE $($root.Replace('\', '/'))/database/schema.sql"
     if ($LASTEXITCODE -ne 0) {
         throw 'Falló la importación temporal de schema.sql.'
     }
 
-    & $client --protocol=TCP -h 127.0.0.1 -u root -D $databaseName -e "SOURCE C:/Users/sergi/Downloads/preverix sergio cuba/database/seed.sql"
+    & $client --protocol=TCP -h 127.0.0.1 -u root -D $databaseName -e "SOURCE $($root.Replace('\', '/'))/database/seed.sql"
     if ($LASTEXITCODE -ne 0) {
         throw 'Falló la importación temporal de seed.sql.'
     }
 
+    $day4Migration = (Join-Path $root 'database\migrations\002_day4_ai_engine.sql').Replace('\', '/')
+    & $client --protocol=TCP -h 127.0.0.1 -u root -D $databaseName -e "SOURCE $day4Migration"
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Falló la migración temporal 002_day4_ai_engine.sql.'
+    }
+
     $env:PREVERIX_TEST_DATABASE = $databaseName
-    foreach ($testFile in @('p1_smoke.php', 'p2_smoke.php', 'p3_smoke.php', 'p4_smoke.php')) {
+    foreach ($testFile in @('p1_smoke.php', 'p2_smoke.php', 'p3_smoke.php', 'p4_smoke.php', 'day4_repository_smoke.php')) {
         & $php -d error_reporting=E_ALL (Join-Path $PSScriptRoot $testFile)
         if ($LASTEXITCODE -ne 0) {
             throw "Falló tests/$testFile en la base temporal."
@@ -85,7 +91,7 @@ if ($failure) {
 }
 
 'PASS: CREATE DATABASE tuvo exit code 0 antes de activar createdByThisRun.'
-'PASS: schema.sql y seed.sql solo se importaron con -D en la base temporal exacta.'
+'PASS: schema.sql, seed.sql y la migración Día 4 solo se aplicaron en la base temporal exacta.'
 'PASS: regresiones P1/P2/P3 y V1/V4 se ejecutaron secuencialmente en la temporal.'
 'PASS: base temporal eliminada y variable PREVERIX_TEST_DATABASE retirada.'
 'PASS: snapshot de preverix idéntico antes y después.'

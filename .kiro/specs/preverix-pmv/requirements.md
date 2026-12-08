@@ -30,9 +30,11 @@ Los requisitos R-01 a R-08 preservan la intención de E01–E08 del D0; el ident
 
 **Criterios de aceptación**
 
-1. Cuando el texto fuente incluya instrucciones, el sistema debe tratarlo como dato no confiable y no ejecutarlas ni alterar el mandato (INV-7).
+1. Cuando el texto fuente incluya instrucciones, el sistema debe tratarlo como dato no confiable, detectarlas y no ejecutarlas ni alterar el mandato (INV-7).
 
-2. Cuando Gemini devuelva atributos no presentes en el texto fuente, el sistema debe rechazar esos candidatos y registrar el motivo.
+2. Cuando Gemini proponga una afirmación, la salida debe cumplir exactamente el esquema JSON de Día 4; el verificador no debe delegar decisiones en un modelo.
+
+3. Cuando Gemini devuelva un literal que no aparece en la fuente, el sistema debe descartar el candidato y registrar la regla y el motivo.
 
 ## R-04 — Base de evidencias (D0: E04)
 
@@ -128,9 +130,25 @@ Los requisitos R-01 a R-08 preservan la intención de E01–E08 del D0; el ident
 
 **Criterios de aceptación**
 
-1. Cuando Gemini devuelva JSON, el sistema debe verificar esquema, fuente y correspondencia de texto literal antes de permitir revisión humana y registro.
+1. Cuando Gemini devuelva JSON, el sistema debe comprobar el esquema exacto, la fuente, la literalidad, la instrucción incrustada y la idempotencia antes de registrar cada afirmación.
 
-2. Cuando Gemini falle, el sistema debe reintentar una vez, registrar el fallo y ofrecer registro manual si persiste.
+2. Cuando Gemini devuelva JSON inválido, el sistema debe permitir un único reintento y registrar respuestas inválidas como descartes VR-1.
+
+3. Cuando Gemini informe agotamiento de cuota, el sistema debe usar Groq como contingencia solo si hay una clave configurada; los errores y credenciales no deben ocultarse ni persistirse en claro.
+
+4. Cuando la API falle o falte configuración, el sistema debe explicar el error y ofrecer el registro manual sin crear afirmaciones.
+
+## R-19 — Auditoría del extractor
+
+**Historia de usuario:** Como analista, quiero conservar las decisiones del extractor, para revisar cada alta y descarte.
+
+**Criterios de aceptación**
+
+1. Cuando se ejecute una extracción, el sistema debe registrar fuente, versión de prompt, proveedor, intentos, conteos y fragmentos de instrucciones detectadas.
+
+2. Cuando se descarte una propuesta, el sistema debe guardar fuente, regla VR-1 a VR-8, motivo y candidato sin crear la afirmación.
+
+3. Cuando se procese otra vez la misma afirmación para la misma fuente, el sistema debe impedir una segunda alta y registrar el descarte VR-7.
 
 ## R-14 — Auditor
 

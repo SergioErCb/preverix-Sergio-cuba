@@ -103,10 +103,12 @@ final class EvidenceDetailRepository
             'SELECT a.id, a.fuente_id, a.version_previa_id, a.clave_logica,
                     a.sujeto_tipo, a.sujeto_id, a.atributo, a.valor, a.texto_literal,
                     a.estado_evidencia, a.vigencia, a.version, a.es_historico,
+                    m.idioma AS idioma_extraido, m.traduccion_es, m.es_inferencia, m.es_vacante,
                     f.url_o_documento, f.autor, f.seccion, f.origen_independiente,
                     f.oficial_cliente, f.fecha_consulta, f.fecha_dato, f.texto_fuente
              FROM afirmacion a
              INNER JOIN fuente f ON f.id = a.fuente_id
+             LEFT JOIN afirmacion_extraccion_meta m ON m.afirmacion_id = a.id
              WHERE a.sujeto_tipo = :sujeto_tipo
                AND a.sujeto_id = :sujeto_id
              ORDER BY a.clave_logica, a.version'

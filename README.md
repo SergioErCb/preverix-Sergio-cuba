@@ -50,6 +50,58 @@ Si `preverix` ya existe, no repitas el primer comando ni importes el seed sobre 
 
 `app/config.local.php` está excluido por `.gitignore`. No publiques ese archivo, contraseñas ni credenciales. `app/config.example.php` contiene valores de ejemplo y no credenciales reales.
 
+## Día 4: extractor y servidor MCP
+
+El Día 4 conserva P1–P4 y añade «Extraer afirmaciones», un verificador determinista PHP y un MCP de solo lectura.
+
+### Migración de la base existente
+
+Comprueba que `preverix` sea la base de este proyecto y que tengas una copia de seguridad local. Ejecuta `002_day4_ai_engine.sql` después de `schema.sql` y `seed.sql`; es aditiva, conserva afirmaciones y agrega metadatos de fuente, huellas, ejecuciones, descartes y tres fuentes DEMO sin afirmaciones precargadas:
+
+```powershell
+& 'C:\xampp\mysql\bin\mysql.exe' -u root -p -D preverix -e "SOURCE database/migrations/002_day4_ai_engine.sql"
+```
+
+La migración requiere la fila del expediente y la organización del seed. La versión revisada de la migración 002 admite reaplicación en MariaDB de XAMPP mediante IF NOT EXISTS. No reimportes schema.sql ni seed.sql sobre una base existente. No ejecutes `001_add_organization_country.sql` sobre una base que ya tiene el esquema actualizado.
+
+DEMO-F-A se clasifica como fuente oficial solo dentro del escenario sintético; su columna `oficial_cliente` permanece en `0` para no hacer pasar contenido ficticio por evidencia institucional real. DEMO-F-B es declaración profesional sin fecha del dato y DEMO-F-C es un tercero. Las tres conservan el código `DEMO-` y su texto original; las afirmaciones se crean solo al ejecutar el extractor.
+
+### Credenciales y prompt
+
+No sobrescribas un `.env` local existente. Si todavía no tienes uno, crea la copia y edítala:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+Agrega una clave real de Gemini en `GEMINI_API_KEY`. `GROQ_API_KEY` es opcional y solo se usa cuando Gemini reporta agotamiento de cuota. `.env` está excluido por `.gitignore`; `.env.example` no contiene claves. No pongas claves en PHP, `mcp.json`, capturas ni commits.
+
+El extractor no enviará solicitudes hasta que el estudiante reemplace `[[REDACTAR_POR_EL_ESTUDIANTE]]` en `prompts/extractor_v1.md` con sus propias instrucciones. Guarda futuras versiones en archivos separados y cambia EXTRACTOR_PROMPT_VERSION en .env. La API devuelve únicamente el contrato JSON; PHP decide estados y persistencia.
+
+### MCP Python y cuenta SELECT-only
+
+Desde PowerShell, en la raíz del repositorio:
+
+```powershell
+python -m venv .venv
+& '.\.venv\Scripts\python.exe' -m pip install -r mcp\requirements.txt
+```
+
+Sigue la sección de creación de usuario en [mcp/README.md](mcp/README.md): usa una copia temporal del SQL fuera del repositorio y nunca escribas la contraseña real en el archivo versionado.
+
+Configura la misma contraseña en `MCP_DB_PASSWORD` de `.env`. El servidor MCP usa `MCP_DB_USER=preverix_mcp_ro`, no `root`; el script revoca los privilegios de esa cuenta antes de otorgarle solo `SELECT ON preverix.*`. `.vscode/mcp.json` inicia `mcp/servidor.py`. En VS Code, recarga la ventana y habilita el servidor `preverix` desde las herramientas MCP. `mcp/README.md` contiene instalación, herramientas y el procedimiento completo de E5.
+
+### Pruebas del Día 4
+
+Las reglas VR se pueden probar sin Apache, MySQL ni claves:
+
+```powershell
+& 'C:\xampp\php\php.exe' tests\day4_verifier_test.php
+```
+
+Resultado ejecutado en esta implementación: **22 verificaciones automáticas aprobadas**. E1–E4 requieren ejecutar la pantalla con el prompt del estudiante, credenciales reales y MySQL; E5 requiere el servidor MCP en VS Code y MySQL. No se declaran realizadas en este entorno. Consulta [pruebas-dia4.md](docs/pruebas-dia4.md) y [bitacora-dia4.md](docs/bitacora-dia4.md).
+
 ### Alias local Apache
 
 El `DocumentRoot` normal de XAMPP permanece intacto. Para servir el proyecto sin duplicarlo, crea `C:\xampp\apache\conf\extra\preverix-app.conf` con esta configuración, sustituyendo la ruta por la carpeta local del repositorio:
@@ -89,12 +141,13 @@ Valida con `C:\xampp\apache\bin\httpd.exe -t`; si indica `Syntax OK`, reinicia A
 | P2 · Directorio | Buscar cargos/personas y filtrar por familia, nivel, evidencia y vigencia | [http://localhost/preverix/?page=p2](http://localhost/preverix/?page=p2) |
 | P3 · Detalle con evidencia | Revisar afirmaciones, fuentes y versiones | [http://localhost/preverix/?page=p3](http://localhost/preverix/?page=p3) |
 | P4 · Registrar o corregir afirmación | Registrar un dato respaldado o crear una nueva versión | [http://localhost/preverix/?page=p4&mode=new](http://localhost/preverix/?page=p4&mode=new) |
+| IA · Extraer afirmaciones | Extraer propuestas, verificar reglas y guardar auditoría | [http://localhost/preverix/?page=extract](http://localhost/preverix/?page=extract) |
 
 P3 también acepta `record_type=cargo|persona` y `record_id=<id>`, por ejemplo `?page=p3&record_type=cargo&record_id=1`. P4 admite `mode=correct&assertion_id=<id>` desde los enlaces de corrección de P3.
 
 ## Pruebas V1–V5
 
-Ejecuta `tests/run_p4_isolated.ps1` desde la raíz en PowerShell. El script comprueba que la base temporal fija no exista, la crea, importa `schema.sql` y `seed.sql`, ejecuta regresión P1–P3 y V1/V4, elimina la temporal solo si `CREATE DATABASE` terminó correctamente y compara una huella de `preverix` antes/después.
+Ejecuta `tests/run_p4_isolated.ps1` desde la raíz en PowerShell. El script comprueba que la base temporal fija no exista, la crea, importa `schema.sql`, `seed.sql` y la migración aditiva Día 4, ejecuta regresión P1–P4 y V1/V4, elimina la temporal solo si `CREATE DATABASE` terminó correctamente y compara una huella de `preverix` antes/después. No ejecuta la migración sobre la base principal.
 
 | Prueba | Verificación |
 |---|---|

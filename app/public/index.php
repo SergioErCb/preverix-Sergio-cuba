@@ -16,6 +16,17 @@ try {
         $repository = new AffirmationManagementRepository($pdo);
         $detailRepository = new EvidenceDetailRepository($pdo);
         (new AffirmationController($repository, $detailRepository, $config['app']['base_path']))->handle();
+    } elseif ($page === 'extract') {
+        $repository = new ExtractorRepository($pdo);
+        $verifier = new AffirmationVerifier();
+        $extractor = new GeminiExtractor($verifier);
+        (new ExtractAffirmationsController(
+            $pdo,
+            $repository,
+            $verifier,
+            $extractor,
+            $config['app']['base_path']
+        ))->handle();
     } elseif ($page === 'p1') {
         $repository = new ExpedienteRepository($pdo);
         (new ExpedienteController($repository, $config['app']['base_path']))->handle();

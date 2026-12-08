@@ -6,6 +6,7 @@ $navigationItems = [
     ['page' => 'p2', 'index' => 'P2', 'label' => 'Directorio', 'url' => $basePath . '/?page=p2'],
     ['page' => 'p3', 'index' => 'P3', 'label' => 'Detalle con evidencia', 'url' => $basePath . '/?page=p3'],
     ['page' => 'p4', 'index' => 'P4', 'label' => 'Registrar o corregir afirmación', 'url' => $basePath . '/?page=p4&mode=new'],
+    ['page' => 'extract', 'index' => 'IA', 'label' => 'Extraer afirmaciones', 'url' => $basePath . '/?page=extract'],
 ];
 ?>
 <aside class="sidebar" aria-label="Navegación principal">

@@ -24,6 +24,7 @@ final class DirectoryController
             $records = $this->repository->directory($filters);
             $counts = $this->repository->counts();
             $officialClient = $this->repository->officialClientEvidence();
+            $organizationAssertions = $this->repository->organizationAssertions();
             $error = null;
         } catch (Throwable $exception) {
             error_log('PREVERIX P2: ' . $exception->getMessage());
@@ -38,6 +39,7 @@ final class DirectoryController
             $records = [];
             $counts = ['cargo' => 0, 'persona' => 0];
             $officialClient = null;
+            $organizationAssertions = [];
             $error = 'No se pudo consultar el directorio desde MySQL. Verifica la conexión local.';
         }
 

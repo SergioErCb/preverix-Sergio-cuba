@@ -73,6 +73,21 @@ final class DirectoryRepository
         return $record === false ? null : $record;
     }
 
+    public function organizationAssertions(): array
+    {
+        return $this->pdo->query(
+            "SELECT a.atributo, a.valor, a.texto_literal, a.estado_evidencia, a.vigencia,
+                    f.codigo_demo, f.url_o_documento, f.fecha_dato
+             FROM afirmacion a
+             INNER JOIN expediente e ON e.organizacion_id = a.sujeto_id
+             INNER JOIN fuente f ON f.id = a.fuente_id
+             WHERE e.id = 1
+               AND a.sujeto_tipo = 'organizacion'
+               AND a.es_historico = 0
+             ORDER BY a.id"
+        )->fetchAll();
+    }
+
     public function directory(array $filters): array
     {
         $records = array_merge(
@@ -103,7 +118,9 @@ final class DirectoryRepository
                        CASE WHEN c.titulo_original LIKE 'DEMO-%' THEN 1 ELSE 0 END AS simulated,
                        GROUP_CONCAT(DISTINCT p.nombre ORDER BY p.nombre SEPARATOR '|||') AS related_records,
                        GROUP_CONCAT(DISTINCT a.estado_evidencia ORDER BY a.estado_evidencia SEPARATOR '|||') AS evidence_states,
-                       GROUP_CONCAT(DISTINCT a.vigencia ORDER BY a.vigencia SEPARATOR '|||') AS validity_states
+                       GROUP_CONCAT(DISTINCT a.vigencia ORDER BY a.vigencia SEPARATOR '|||') AS validity_states,
+                       GROUP_CONCAT(DISTINCT COALESCE(f.codigo_demo, f.url_o_documento)
+                           ORDER BY COALESCE(f.codigo_demo, f.url_o_documento) SEPARATOR '|||') AS evidence_sources
                 FROM cargo c
                 LEFT JOIN vinculo v
                   ON v.cargo_id = c.id
@@ -112,6 +129,7 @@ final class DirectoryRepository
                 LEFT JOIN afirmacion a
                   ON a.sujeto_tipo = 'cargo'
                  AND a.sujeto_id = c.id
+                LEFT JOIN fuente f ON f.id = a.fuente_id
                 $where
                 GROUP BY c.id, c.titulo_original, c.familia, c.nivel";
 
@@ -125,6 +143,7 @@ final class DirectoryRepository
             $record['related_records'] = $this->splitValues($record['related_records'] ?? null);
             $record['evidence_states'] = $this->splitValues($record['evidence_states'] ?? null);
             $record['validity_states'] = $this->splitValues($record['validity_states'] ?? null);
+            $record['evidence_sources'] = $this->splitValues($record['evidence_sources'] ?? null);
 
             return $record;
         }, $statement->fetchAll());
@@ -142,7 +161,9 @@ final class DirectoryRepository
                        GROUP_CONCAT(DISTINCT c.nivel ORDER BY c.nivel SEPARATOR '|||') AS levels,
                        GROUP_CONCAT(DISTINCT c.titulo_original ORDER BY c.titulo_original SEPARATOR '|||') AS related_records,
                        GROUP_CONCAT(DISTINCT a.estado_evidencia ORDER BY a.estado_evidencia SEPARATOR '|||') AS evidence_states,
-                       GROUP_CONCAT(DISTINCT a.vigencia ORDER BY a.vigencia SEPARATOR '|||') AS validity_states
+                       GROUP_CONCAT(DISTINCT a.vigencia ORDER BY a.vigencia SEPARATOR '|||') AS validity_states,
+                       GROUP_CONCAT(DISTINCT COALESCE(f.codigo_demo, f.url_o_documento)
+                           ORDER BY COALESCE(f.codigo_demo, f.url_o_documento) SEPARATOR '|||') AS evidence_sources
                 FROM persona p
                 LEFT JOIN vinculo v ON v.persona_id = p.id
                 LEFT JOIN cargo c
@@ -151,6 +172,7 @@ final class DirectoryRepository
                 LEFT JOIN afirmacion a
                   ON a.sujeto_tipo = 'persona'
                  AND a.sujeto_id = p.id
+                LEFT JOIN fuente f ON f.id = a.fuente_id
                 $where
                 GROUP BY p.id, p.nombre, p.identificador, p.simulada";
 
@@ -164,6 +186,7 @@ final class DirectoryRepository
             $record['related_records'] = $this->splitValues($record['related_records'] ?? null);
             $record['evidence_states'] = $this->splitValues($record['evidence_states'] ?? null);
             $record['validity_states'] = $this->splitValues($record['validity_states'] ?? null);
+            $record['evidence_sources'] = $this->splitValues($record['evidence_sources'] ?? null);
 
             return $record;
         }, $statement->fetchAll());

@@ -165,6 +165,10 @@ $hasSuggested = count(array_filter(
                                 </header>
                                 <dl class="assertion-values">
                                     <div><dt>Valor</dt><dd><?= nl2br(Html::escape($affirmation['valor'])) ?></dd></div>
+                                    <?php if (!empty($affirmation['idioma_extraido'])): ?>
+                                        <div><dt>Idioma original</dt><dd><?= Html::escape($affirmation['idioma_extraido']) ?></dd></div>
+                                        <?php if ($affirmation['traduccion_es'] !== null): ?><div><dt>Traducción al español</dt><dd><?= Html::escape($affirmation['traduccion_es']) ?></dd></div><?php endif; ?>
+                                    <?php endif; ?>
                                     <div><dt>Texto literal</dt><dd><?= nl2br(Html::escape($affirmation['texto_literal'])) ?></dd></div>
                                 </dl>
                                 <div class="assertion-state-row">
